@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOS game player</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/js-dos@8.3.20/dist/js-dos.css">
+<style>
+:root{color-scheme:light dark;--bg:#d9d4c7;--fg:#201c18;--btn:#8c2318}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1a17;--fg:#e8e0cf}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:18px/1.5 Verdana,sans-serif}
+#start{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 16px}
+label{background:var(--btn);color:#fff;padding:14px 28px;cursor:pointer;border:3px outset var(--btn)}
+label:focus-within{outline:3px solid var(--fg)}
+input{position:absolute;opacity:0;width:1px}
+#dos{width:100%;height:100%;display:none}
+#nes{display:none;width:100%;height:100%;object-fit:contain;background:#000;image-rendering:pixelated}
+#pad{display:none;position:fixed;inset:0;z-index:99;pointer-events:none;user-select:none;-webkit-user-select:none}
+#pad div{position:absolute;bottom:16px;display:grid;grid-template-columns:repeat(3,68px);grid-auto-rows:62px;gap:6px}
+#pad .l{left:12px}#pad .r{right:12px}
+#pad button{pointer-events:auto;touch-action:none;-webkit-touch-callout:none;background:#0007;color:#fff;border:2px solid #fff8;border-radius:10px;font:bold 15px Verdana}
+#pad button.on{background:#8c2318}
+</style>
+</head>
+<body>
+<main id="start">
+  <h1>Retro game player</h1>
+  <p>Choose your own DOS or NES game zip. It stays on your computer.</p>
+  <label>Choose game zip<input id="file" type="file" accept=".zip,.nes"></label>
+  <p id="msg" role="status"></p>
+</main>
+<div id="dos"></div>
+<canvas id="nes" width="256" height="240"></canvas>
+<nav id="pad">
+ <div class="l">
+  <button data-k="44">Strafe ◀</button><button data-k="265">▲</button><button data-k="46">Strafe ▶</button>
+  <button data-k="263">◀</button><button data-k="264">▼</button><button data-k="262">▶</button>
+ </div>
+ <div class="r">
+  <button data-k="256">Esc</button><button data-k="257">Enter</button><button data-k="89">Y</button>
+  <button data-k="258">Map</button><button data-k="344">Run</button><button data-k="49">1</button>
+  <button data-k="50">2</button><button data-k="51">3</button><button data-k="52">4</button>
+  <button data-k="53">5</button><button data-k="32">Use</button><button data-k="341">Fire</button>
+ </div>
+</nav>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-dos@8.3.20/dist/js-dos.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsnes@1.2.1/dist/jsnes.min.js"></script>
+<script>
+(() => {
+let ci;
+function startNES(rom) {
+  const canvas = document.getElementById('nes'), g = canvas.getContext('2d');
+  const img = g.createImageData(256, 240), px = new Uint32Array(img.data.buffer);
+  const audio = new (window.AudioContext || window.webkitAudioContext)();
+  const queue = [];
+  const nes = new jsnes.NES({
+    sampleRate: audio.sampleRate,
+    onFrame: f => { for (let i = 0; i < f.length; i++) px[i] = 0xff000000 | f[i]; g.putImageData(img, 0, 0); },
+    onAudioSample: (l, r) => { if (queue.length < 8192) queue.push((l + r) / 2); }
+  });
+  nes.loadROM(rom);
+  const node = audio.createScriptProcessor(1024, 0, 1);
+  node.onaudioprocess = e => { const out = e.outputBuffer.getChannelData(0); for (let i = 0; i < out.length; i++) out[i] = queue.shift() || 0; };
+  node.connect(audio.destination);
+  document.addEventListener('pointerdown', () => audio.resume());
+  const pad = document.getElementById('pad');
+  pad.querySelector('.l').innerHTML = '<span></span><button data-k="4">▲</button><span></span><button data-k="6">◀</button><button data-k="5">▼</button><button data-k="7">▶</button>';
+  pad.querySelector('.r').innerHTML = '<button data-k="2">Select</button><button data-k="3">Start</button><span></span><span></span><button data-k="1">B</button><button data-k="0">A</button>';
+  const send = (k, down) => down ? nes.buttonDown(1, k) : nes.buttonUp(1, k);
+  bindPad(send);
+  const keys = {ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7, KeyX: 0, KeyZ: 1, Enter: 3, ShiftRight: 2, ShiftLeft: 2, KeyW: 4, KeyS: 5, KeyA: 6, KeyD: 7, Space: 0};
+  for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
+    if (e.code in keys) { e.preventDefault(); send(keys[e.code], type === 'keydown'); }
+  });
+  document.getElementById('start').style.display = 'none';
+  canvas.style.display = pad.style.display = 'block';
+  let last = performance.now(), due = 0;
+  requestAnimationFrame(function loop(now) {
+    due = Math.min(due + (now - last) * 0.0601, 3); last = now;
+    for (; due >= 1; due--) nes.frame();
+    requestAnimationFrame(loop);
+  });
+}
+function bindPad(send) {
+for (const b of document.querySelectorAll('#pad button')) {
+  const press = down => e => {
+    e.preventDefault();
+    if (b.classList.contains('on') === down) return;
+    b.classList.toggle('on', down);
+    send(+b.dataset.k, down);
+  };
+  b.onpointerdown = press(true);
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = press(false);
+  b.oncontextmenu = e => e.preventDefault();
+}
+}
+const binary = buf => Array.from(new Uint8Array(buf), c => String.fromCharCode(c)).join('');
+const msg = document.getElementById('msg');
+document.getElementById('file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    msg.textContent = 'Loading…';
+    if (/\.nes$/i.test(file.name)) return startNES(binary(await file.arrayBuffer()));
+    const zip = await JSZip.loadAsync(file);
+    const rom = Object.keys(zip.files).find(n => /\.nes$/i.test(n));
+    if (rom) return startNES(await zip.file(rom).async('binarystring'));
+    const exes = Object.keys(zip.files).filter(n => /\.(exe|com|bat)$/i.test(n));
+    const exe = exes.find(n => /(^|\/)doom2?\.exe$/i.test(n))
+      || exes.find(n => !/(setup|install|ipx|ser)[^\/]*$/i.test(n));
+    if (!exe) throw new Error('No DOS program found in that zip.');
+    const parts = exe.split('/');
+    const name = parts.pop();
+    const conf = ['[cpu]', 'cycles=max', '[autoexec]', 'mount c .', 'c:',
+      ...parts.map(p => 'cd ' + p), name].join('\n');
+    zip.file('.jsdos/dosbox.conf', conf);
+    const url = URL.createObjectURL(await zip.generateAsync({type: 'blob'}));
+    document.getElementById('start').style.display = 'none';
+    const box = document.getElementById('dos');
+    box.style.display = 'block';
+    Dos(box, {url, autoStart: true, noCloud: true,
+      onEvent: (event, instance) => {
+        if (event === 'ci-ready') { ci = instance; bindPad((k, down) => ci.sendKeyEvent(k, down)); document.getElementById('pad').style.display = 'block'; }
+      },
+      pathPrefix: 'https://cdn.jsdelivr.net/npm/js-dos@8.3.20/dist/emulators/'});
+  } catch (err) {
+    msg.textContent = 'Could not open it. ' + err.message;
+  }
+};
+})();
+</script>
+</body>
+</html>
