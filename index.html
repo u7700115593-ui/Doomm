@@ -14,6 +14,11 @@ label{background:var(--btn);color:#fff;padding:14px 28px;cursor:pointer;border:3
 label:focus-within{outline:3px solid var(--fg)}
 input{position:absolute;opacity:0;width:1px}
 #dos{width:100%;height:100%;display:none}
+#pad{display:none;position:fixed;inset:0;z-index:99;pointer-events:none;user-select:none;-webkit-user-select:none}
+#pad div{position:absolute;bottom:16px;display:grid;grid-template-columns:repeat(3,68px);grid-auto-rows:62px;gap:6px}
+#pad .l{left:12px}#pad .r{right:12px}
+#pad button{pointer-events:auto;touch-action:none;-webkit-touch-callout:none;background:#0007;color:#fff;border:2px solid #fff8;border-radius:10px;font:bold 15px Verdana}
+#pad button.on{background:#8c2318}
 </style>
 </head>
 <body>
@@ -24,9 +29,33 @@ input{position:absolute;opacity:0;width:1px}
   <p id="msg" role="status"></p>
 </main>
 <div id="dos"></div>
+<nav id="pad">
+ <div class="l">
+  <button data-k="44">Strafe ◀</button><button data-k="265">▲</button><button data-k="46">Strafe ▶</button>
+  <button data-k="263">◀</button><button data-k="264">▼</button><button data-k="262">▶</button>
+ </div>
+ <div class="r">
+  <button data-k="256">Esc</button><button data-k="257">Enter</button><button data-k="89">Y</button>
+  <button data-k="258">Map</button><button data-k="344">Run</button><button data-k="49">1</button>
+  <button data-k="50">2</button><button data-k="51">3</button><button data-k="52">4</button>
+  <button data-k="53">5</button><button data-k="32">Use</button><button data-k="341">Fire</button>
+ </div>
+</nav>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/js-dos@8.3.20/dist/js-dos.js"></script>
 <script>
+let ci;
+for (const b of document.querySelectorAll('#pad button')) {
+  const press = down => e => {
+    e.preventDefault();
+    if (!ci || b.classList.contains('on') === down) return;
+    b.classList.toggle('on', down);
+    ci.sendKeyEvent(+b.dataset.k, down);
+  };
+  b.onpointerdown = press(true);
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = press(false);
+  b.oncontextmenu = e => e.preventDefault();
+}
 const msg = document.getElementById('msg');
 document.getElementById('file').onchange = async e => {
   const file = e.target.files[0];
@@ -48,6 +77,9 @@ document.getElementById('file').onchange = async e => {
     const box = document.getElementById('dos');
     box.style.display = 'block';
     Dos(box, {url, autoStart: true, noCloud: true,
+      onEvent: (event, instance) => {
+        if (event === 'ci-ready') { ci = instance; document.getElementById('pad').style.display = 'block'; }
+      },
       pathPrefix: 'https://cdn.jsdelivr.net/npm/js-dos@8.3.20/dist/emulators/'});
   } catch (err) {
     msg.textContent = 'Could not open it. ' + err.message;
